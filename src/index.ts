@@ -66,8 +66,17 @@ function normalizeInput(raw: unknown): AgyStatusData | null {
 
   const cwObj = (obj.context_window && typeof obj.context_window === 'object') ? obj.context_window as Record<string, unknown> : {};
   const cwSize = coerceNumber(cwObj.context_window_size) ?? 1048576;
-  const usedPct = coerceNumber(cwObj.used_percentage) ?? 0;
-  const remPct = coerceNumber(cwObj.remaining_percentage) ?? (100 - usedPct);
+  const usedPct = coerceNumber(cwObj.used_percentage);
+  const remPct = coerceNumber(cwObj.remaining_percentage) ?? (usedPct != null ? Math.max(0, 100 - usedPct) : undefined);
+  const cuRaw = (cwObj.current_usage && typeof cwObj.current_usage === 'object' && !Array.isArray(cwObj.current_usage))
+    ? cwObj.current_usage as Record<string, unknown>
+    : undefined;
+  const currentUsage = cuRaw ? {
+    input_tokens: coerceNumber(cuRaw.input_tokens) ?? 0,
+    output_tokens: coerceNumber(cuRaw.output_tokens) ?? 0,
+    cache_creation_input_tokens: coerceNumber(cuRaw.cache_creation_input_tokens) ?? 0,
+    cache_read_input_tokens: coerceNumber(cuRaw.cache_read_input_tokens) ?? 0,
+  } : null;
 
   const cwd = typeof obj.current_dir === 'string'
     ? obj.current_dir
@@ -106,6 +115,7 @@ function normalizeInput(raw: unknown): AgyStatusData | null {
       remaining_percentage: remPct,
       total_input_tokens: coerceNumber(cwObj.total_input_tokens) ?? 0,
       total_output_tokens: coerceNumber(cwObj.total_output_tokens) ?? 0,
+      current_usage: currentUsage,
     },
     rate_limits: rlObj,
     quota: quotaObj,

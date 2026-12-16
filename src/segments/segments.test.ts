@@ -90,6 +90,173 @@ describe('segments', () => {
     expect(plain).toContain('210K/1.0M');
   });
 
+  it('never renders used > total when used_percentage exceeds 100% or cumulative output matches 100%', () => {
+    // Reproduces agy v1.5.30+ Gemini 4 Neon right before auto-compaction:
+    // ~510K active context against a ~512K compaction ceiling while context_window_size stays 1M
+    // and cumulative total_output_tokens happens to push in + out over 1.05M (~1.1M).
+    const nearCompaction: AgyStatusData = {
+      ...baseData,
+      context_window: {
+        context_window_size: 1048576,
+        used_percentage: 99.62,
+        total_input_tokens: 510030,
+        total_output_tokens: 525970,
+        current_usage: {
+          input_tokens: 2741,
+          cache_read_input_tokens: 507289,
+          cache_creation_input_tokens: 0,
+          output_tokens: 6529,
+        },
+      },
+    };
+    const nearPlain = contextSegment.render(nearCompaction, 100).lines.map(stripAnsi).join('\n');
+    expect(nearPlain).toContain('100%');
+    expect(nearPlain).toContain('510K/512K');
+    expect(nearPlain).not.toContain('1.1M');
+
+    // Unclamped used_percentage > 100% briefly before compaction fires
+    const overCompaction: AgyStatusData = {
+      ...baseData,
+      context_window: {
+        context_window_size: 1048576,
+        used_percentage: 101.12,
+        total_input_tokens: 517739,
+        total_output_tokens: 535047,
+        current_usage: {
+          input_tokens: 7711,
+          cache_read_input_tokens: 510028,
+          cache_creation_input_tokens: 0,
+          output_tokens: 9077,
+        },
+      },
+    };
+    const overPlain = contextSegment.render(overCompaction, 100).lines.map(stripAnsi).join('\n');
+    expect(overPlain).toContain('100%');
+    expect(overPlain).toContain('512K/512K');
+    expect(overPlain).not.toContain('1.1M');
+
+    // Without current_usage, cumulative output tokens matching ~100% of 1M must not inflate used to 1.1M
+    const withoutCu: AgyStatusData = {
+      ...baseData,
+      context_window: {
+        context_window_size: 1048576,
+        used_percentage: 100,
+        total_input_tokens: 525000,
+        total_output_tokens: 525970,
+      },
+    };
+    const withoutCuPlain = contextSegment.render(withoutCu, 100).lines.map(stripAnsi).join('\n');
+    expect(withoutCuPlain).toContain('100%');
+    expect(withoutCuPlain).toContain('525K/525K');
+    expect(withoutCuPlain).not.toContain('1.1M');
+
+    // Percentage-only payload above 100% clamps both percentage and derived used tokens
+    const pctOver100: AgyStatusData = {
+      ...baseData,
+      context_window: {
+        context_window_size: 1048576,
+        used_percentage: 108,
+      },
+    };
+    const pctOverPlain = contextSegment.render(pctOver100, 100).lines.map(stripAnsi).join('\n');
+    expect(pctOverPlain).toContain('100%');
+    expect(pctOverPlain).toContain('1.0M/1.0M');
+    expect(pctOverPlain).not.toContain('1.1M');
+  });
+
+  it('aligns denominator with the active auto-compaction ceiling across mid-session and post-compaction turns', () => {
+    const midSession: AgyStatusData = {
+      ...baseData,
+      context_window: {
+        context_window_size: 1048576,
+        used_percentage: 50,
+        total_input_tokens: 256000,
+        total_output_tokens: 120000,
+        current_usage: {
+          input_tokens: 3000,
+          cache_read_input_tokens: 253000,
+          output_tokens: 800,
+        },
+      },
+    };
+    const midPlain = contextSegment.render(midSession, 100).lines.map(stripAnsi).join('\n');
+    expect(midPlain).toContain('50%');
+    expect(midPlain).toContain('256K/512K');
+
+    // Immediately after compaction, total_input_tokens drops to ~33K even if current_usage is still stale
+    const postCompactStaleCu: AgyStatusData = {
+      ...baseData,
+      context_window: {
+        context_window_size: 1048576,
+        used_percentage: 6.53,
+        total_input_tokens: 33452,
+        total_output_tokens: 535047,
+        current_usage: {
+          input_tokens: 7711,
+          cache_read_input_tokens: 510028,
+          output_tokens: 9077,
+        },
+      },
+    };
+    const postPlain = contextSegment.render(postCompactStaleCu, 100).lines.map(stripAnsi).join('\n');
+    expect(postPlain).toContain('7%');
+    expect(postPlain).toContain('33K/512K');
+  });
+
+  it('falls back to current_usage when total_input_tokens is cumulative across turns', () => {
+    const cumulativeInput: AgyStatusData = {
+      ...baseData,
+      context_window: {
+        context_window_size: 1048576,
+        used_percentage: 99.62,
+        total_input_tokens: 2916368,
+        total_output_tokens: 525970,
+        current_usage: {
+          input_tokens: 2741,
+          cache_read_input_tokens: 507289,
+          cache_creation_input_tokens: 0,
+          output_tokens: 6529,
+        },
+      },
+    };
+    const plain = contextSegment.render(cumulativeInput, 100).lines.map(stripAnsi).join('\n');
+    expect(plain).toContain('100%');
+    expect(plain).toContain('510K/512K');
+
+    // Even when used_percentage is omitted, prefer current_usage over cumulative totals
+    const noPctWithCu: AgyStatusData = {
+      ...baseData,
+      context_window: {
+        context_window_size: 1048576,
+        used_percentage: null,
+        total_input_tokens: 2916368,
+        total_output_tokens: 525970,
+        current_usage: {
+          input_tokens: 5000,
+          cache_read_input_tokens: 200000,
+        },
+      },
+    };
+    const noPctPlain = contextSegment.render(noPctWithCu, 100).lines.map(stripAnsi).join('\n');
+    expect(noPctPlain).toContain('20%');
+    expect(noPctPlain).toContain('205K/1.0M');
+  });
+
+  it('does not display cumulative output tokens when used_percentage is explicitly zero', () => {
+    const emptyAfterReset: AgyStatusData = {
+      ...baseData,
+      context_window: {
+        context_window_size: 1048576,
+        used_percentage: 0,
+        total_input_tokens: 0,
+        total_output_tokens: 500000,
+      },
+    };
+    const plain = contextSegment.render(emptyAfterReset, 100).lines.map(stripAnsi).join('\n');
+    expect(plain).toContain('0%');
+    expect(plain).toContain('0/1.0M');
+  });
+
   it('renders model card with cleaned name, directory, and CLI version', () => {
     const block = modelSegment.render(baseData, 100);
     expect(block.id).toBe('model');

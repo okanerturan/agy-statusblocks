@@ -9,6 +9,13 @@ export interface AgyQuotaBucket {
   cycle_mode?: string;
 }
 
+export interface AgyCurrentUsage {
+  input_tokens?: number;
+  output_tokens?: number;
+  cache_creation_input_tokens?: number;
+  cache_read_input_tokens?: number;
+}
+
 export interface AgyStatusData {
   product?: string;
   version?: string;
@@ -25,7 +32,7 @@ export interface AgyStatusData {
     remaining_percentage?: number | null;
     total_input_tokens?: number;
     total_output_tokens?: number;
-    current_usage?: unknown;
+    current_usage?: AgyCurrentUsage | null;
   };
   rate_limits?: {
     five_hour?: { used_percentage?: number; resets_at?: number | string };
