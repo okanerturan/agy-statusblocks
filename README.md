@@ -17,10 +17,11 @@ npx agy-statusblocks init
 
 This copies the renderer to `~/.gemini/antigravity-cli/statusblocks/` and writes `statusLine.command` into `~/.gemini/antigravity-cli/settings.json` (creating it if needed). Restart Antigravity CLI (`agy`) to activate.
 
-### Update
+### Update & Uninstall
 
 ```sh
 npx agy-statusblocks@latest update
+npx agy-statusblocks uninstall
 ```
 
 Updates happen automatically — the statusline checks for new versions daily in the background. The `postinstall` hook also auto-updates when you run `npm update -g agy-statusblocks`. Set `AGY_STATUSBLOCKS_NO_UPDATE=1` to disable the background check.
@@ -29,7 +30,7 @@ Updates happen automatically — the statusline checks for new versions daily in
 
 | Card | Shows |
 |------|-------|
-| **context** | Context window fill bar, percentage, used/total token count (supports 1M/2M context) |
+| **context** | Context window fill bar, percentage, used/total token count (aligns denominator with the active auto-compaction ceiling on `agy` ≥ 1.5.30; supports 512K/1M/2M contexts) |
 | **model** | Active model name, tilde-shortened directory, reasoning effort level, plan tier, estimated cost, CLI version |
 | **usage** | Rate limit utilization (5-hour, daily, and 7-day windows) with reset countdowns |
 | **state** | Agent state pill (`● IDLE`, `● RUNNING`, `● TOOL USE`, `● REVIEW`) and live task/subagent/artifact counters |
