@@ -94,10 +94,11 @@ function resolveContextUsage(
   if (activeTokens > 0) {
     // Antigravity CLI v1.5.30+ aligns used_percentage with the active auto-compaction ceiling
     // (e.g. 512K for Gemini 4 Neon) while keeping context_window_size at raw model capacity (1M).
-    // Derive the effective ceiling so the displayed ratio matches the reported percentage.
+    // Derive the effective ceiling so the displayed ratio matches the reported percentage,
+    // while preserving genuine overshoot above the compaction ceiling (capped at raw model capacity).
     const imp = impliedCeiling(activeTokens);
     const ceiling = imp >= rawTotal * 0.96 ? rawTotal : Math.max(1, imp);
-    return { pct, used: Math.min(activeTokens, ceiling), total: ceiling };
+    return { pct, used: Math.min(activeTokens, rawTotal), total: ceiling };
   }
 
   // Only used_percentage is reliable/present; derive used token count using clamped percentage.

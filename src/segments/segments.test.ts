@@ -90,7 +90,7 @@ describe('segments', () => {
     expect(plain).toContain('210K/1.0M');
   });
 
-  it('never renders used > total when used_percentage exceeds 100% or cumulative output matches 100%', () => {
+  it('shows actual overshoot above the compaction ceiling while capping at raw model capacity', () => {
     // Reproduces agy v1.5.30+ Gemini 4 Neon right before auto-compaction:
     // ~510K active context against a ~512K compaction ceiling while context_window_size stays 1M
     // and cumulative total_output_tokens happens to push in + out over 1.05M (~1.1M).
@@ -132,8 +132,43 @@ describe('segments', () => {
     };
     const overPlain = contextSegment.render(overCompaction, 100).lines.map(stripAnsi).join('\n');
     expect(overPlain).toContain('100%');
-    expect(overPlain).toContain('512K/512K');
+    expect(overPlain).toContain('518K/512K');
     expect(overPlain).not.toContain('1.1M');
+
+    // Orchestrator hand-back overshoot (~519K against 512K ceiling)
+    const orchestratorOvershoot: AgyStatusData = {
+      ...baseData,
+      context_window: {
+        context_window_size: 1048576,
+        used_percentage: 101.30,
+        total_input_tokens: 518672,
+        total_output_tokens: 535047,
+        current_usage: {
+          input_tokens: 22607,
+          cache_read_input_tokens: 496065,
+          cache_creation_input_tokens: 0,
+          output_tokens: 5041,
+        },
+      },
+    };
+    const orchPlain = contextSegment.render(orchestratorOvershoot, 100).lines.map(stripAnsi).join('\n');
+    expect(orchPlain).toContain('100%');
+    expect(orchPlain).toContain('519K/512K');
+
+    // Raw-capacity overshoot still caps used at physical model window (1.0M/1.0M)
+    const rawCapacityOvershoot: AgyStatusData = {
+      ...baseData,
+      context_window: {
+        context_window_size: 1048576,
+        used_percentage: 101.1,
+        total_input_tokens: 1060000,
+        total_output_tokens: 12000,
+      },
+    };
+    const rawCapPlain = contextSegment.render(rawCapacityOvershoot, 100).lines.map(stripAnsi).join('\n');
+    expect(rawCapPlain).toContain('100%');
+    expect(rawCapPlain).toContain('1.0M/1.0M');
+    expect(rawCapPlain).not.toContain('1.1M');
 
     // Without current_usage, cumulative output tokens matching ~100% of 1M must not inflate used to 1.1M
     const withoutCu: AgyStatusData = {
